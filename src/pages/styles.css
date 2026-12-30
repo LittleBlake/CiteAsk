@@ -1,0 +1,45 @@
+* { box-sizing: border-box }
+:root { color-scheme: light dark; --bg: #f6f8fa; --paper: white; --ink: #142336; --soft: #59697c; --rule: #dce4e9; --accent: #08675f; --tint: #e8f6f2; --switch: #bbc7d1 }
+body { margin: 0; font: 14px/1.65 system-ui,"Microsoft YaHei",sans-serif; color: var(--ink); background: var(--bg) }
+body.popup { width: 302px; padding: 20px; background: var(--paper) }
+main { width: min(560px, 100% - 40px); margin: 42px auto }
+header, footer, #sites label, .source { display: flex; align-items: center; gap: 10px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 20px; letter-spacing: -.6px }
+h2 { margin: 26px 0 4px; font-size: 26px }
+h3 { margin: 24px 0 9px; font-size: 14px }
+.badge, sup { background: var(--tint); color: var(--accent); font-weight: 600; border-radius: 6px; font-size: 12px; padding: 2px 8px }
+.popup .badge { margin-left: auto }
+sup { padding: 0 4px; line-height: 0 }
+p, small, aside { color: var(--soft) }
+small { display: block; font-size: 13px; margin-top: 3px }
+.popup p { margin: 14px 0; font-size: 13px }
+.box, .source { margin: 0; border: 1px solid var(--rule); border-radius: 13px; background: var(--paper) }
+#sites label { padding: 12px 16px; justify-content: space-between; cursor: pointer; font-weight: 550 }
+#sites label + label { border-top: 1px solid var(--rule) }
+input, button, select { margin: 0; font: inherit; color: inherit; accent-color: var(--accent) }
+input[type=checkbox] { appearance: none; padding: 3px; width: 36px; height: 21px; border-radius: 24px; background: var(--switch); cursor: pointer }
+input[type=checkbox]::before { content: ''; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #14233633 }
+input[type=checkbox]:checked { background: #0b8376 }
+input[type=checkbox]:checked::before { transform: translateX(15px) }
+.source { align-items: baseline; padding: 14px 16px; cursor: pointer; margin-bottom: 9px }
+.source:has(:checked) { border-color: var(--accent); background: var(--tint) }
+fieldset.box { min-width: 0; padding: 16px }
+fieldset label { display: block; font-weight: 550 }
+fieldset label:not(:first-child) { margin-top: 14px }
+fieldset input, select { display: block; width: 100%; margin-top: 5px; font-weight: 400; padding: 8px 10px; background: var(--bg); border: 1px solid var(--rule); border-radius: 7px }
+:focus-visible { outline: 2px solid #159586; outline-offset: 2px }
+footer { margin: 18px 0; flex-wrap: wrap }
+button { background: transparent; border: 0; border-radius: 9px; padding: 9px 17px; cursor: pointer; font-weight: 550 }
+button:hover { background: var(--tint) }
+button.primary { background: #08675f; color: #fff }
+button.primary:hover { background: #095952 }
+.popup .primary { margin-top: 16px; width: 100% }
+button:disabled { opacity: .65; cursor: wait }
+[role=status] { font-size: 13px; color: var(--accent) }
+.error { color: #cf4e3a }
+aside { border-top: 1px solid var(--rule); font-size: 12px; padding-top: 15px }
+@media (prefers-color-scheme:dark) {
+  :root { --bg: #10161e; --paper: #19222e; --ink: #e8eff7; --soft: #abbbcb; --rule: #344452; --accent: #75ded0; --tint: #153738; --switch: #596877 }
+  .error { color: #ffac9f }
+}
