@@ -10,7 +10,7 @@
 
 ## 安装与使用
 
-**升级到 0.1.3** 时，请重新构建后在扩展管理页点击「重新加载」，再刷新已有对话页。新版本移除了 `scripting` 权限，改用 [document_start 入口](src/stream/index.ts) 在 DeepSeek 页面脚本缓存 fetch 前准备观察器。只有带一次性标记的追问页会安装它，启动后立即清除 URL 标记。
+**升级到 0.2.0** 后，在扩展管理页重新加载并刷新已有对话页一次。默认使用网页版，无需 API Key。已主动选择独立 API 的用户可在扩展图标 → 回答方式中切换到「当前网站」并保存。
 
 需要 Node.js 22.13+ 和 npm。建议使用 Node.js 24。
 
@@ -27,11 +27,11 @@ npm run build
 4. 点击气泡，在面板里输入追问。Enter 发送，Shift + Enter 换行，Esc 收起。收起后生成继续运行。「停止生成」会终止本地等待或请求，已经提交给服务商的任务仍可能完成。
 5. 再次点击角标，可复制 Markdown 原文、继续追问、重新生成最后一轮或删除整组本地问答。点击扩展图标可开关各站点或进入设置。
 
-**默认网页模式会在同一窗口创建后台标签页。** 扩展打开同站点的新对话，将最近已加载的上下文和选区一并作为提示词提交，完成后自动关闭该标签页。它使用新对话的默认模型，消耗网页额度，站点会保存独立记录。扩展在本机按会话 ID 隐藏对应的侧栏条目。原会话 ID、模型选择、附件、隐藏指令和工具状态不会被复制。若需要完全避免网页历史变化，请先在设置里选「独立 API」。
+**默认网页模式不新开标签页。** 扩展在当前标签页内加载同站点的隐藏 iframe，使用网站登录状态、默认模型和网页额度，在独立会话提交选区与近期上下文。它不会复制原模型选择、附件或工具状态。站点可能保留会话，扩展按会话 ID 在本机隐藏对应侧栏条目。若站点拦截嵌入或要求重新登录，面板会提示失败，不自动调用 API。
 
 | 行为 | 当前网站（默认） | 独立 API |
 | --- | --- | --- |
-| 提交目标 | 同站点后台新对话 | 配置的 HTTPS Chat Completions 接口 |
+| 提交目标 | 同站点页内新对话 | 配置的 HTTPS Chat Completions 接口 |
 | 发出的内容 | 选区、追问、局部历史、当前已加载的最近 12 条消息，网页上下文上限 8,000 字符 | 选区、追问和局部历史，不带网页其他消息 |
 | 依赖 | 已登录且站点允许网页提交，页面结构可识别 | 服务商密钥、模型名和授权的接口域名，可能按量计费 |
 | 主会话 | 不提交消息、不改草稿 | 不打开网页、不提交消息 |
@@ -53,21 +53,21 @@ src/
     reader.ts              选区、局部问答、角标渲染与持久化
     sidebar.ts             识别、隐藏和恢复追问会话条目
     anchor.ts              偏移和上下文定位、DOM 修复
-    transport.ts           原页面与后台标签页的端口通信
+    transport.ts           原页面与同源框架的端口通信
     ui/                    Shadow DOM 气泡、角标、浮层、定位与安全渲染
   background/
     index.ts               Service Worker 请求路由、超时与中止
-    page.ts                同站新标签页的创建、验证与回收
-    deepseek.ts            后台追问页一次性 SSE 观察器
+    page.ts                同源框架任务的创建、验证与回收
+    deepseek.ts            页内追问框架一次性 SSE 观察器
     provider.ts            ApiProvider、兼容接口及 SSE 解码
-  pages/                   popup 与 options 的交互、样式
+  pages/                   弹窗与设置 的交互、样式
   shared/                  设置、提示词、通信常量与类型
-popup.html / options.html  独立扩展页
+popup.html                 站点开关与回答方式设置
 scripts/                   Vite 多入口构建与 ZIP 打包
 tests/ / e2e/              Vitest 单测与真实浏览器模拟站点测试
 ```
 
-[适配器接口与实现](src/adapters/index.ts) 统一了主页面的消息识别与后台页面的生成操作。
+[适配器接口与实现](src/adapters/index.ts) 统一了主页面的消息识别与页内框架面的生成操作。
 
 ```ts
 interface SiteAdapter {
@@ -81,7 +81,7 @@ interface SiteAdapter {
 }
 ```
 
-`getMessageContainer` 只返回 AI 回复根节点，须与 `getMessages` 返回相同元素。`getTextNodes` 的顺序决定锚点偏移，需排除控件、扩展自己的 DOM 和思考过程。后两个异步方法只在为当前任务创建的后台页执行。
+`getMessageContainer` 只返回 AI 回复根节点，须与 `getMessages` 返回相同元素。`getTextNodes` 的顺序决定锚点偏移，需排除控件、扩展自己的 DOM 和思考过程。后两个异步方法只在为当前任务创建的页内框架执行。
 
 ## 2. Manifest V3 与模块协作
 
@@ -90,7 +90,7 @@ interface SiteAdapter {
 - [阅读页](src/content/reader.ts) 监听 `mouseup` 和 `selectionchange`，70 ms 防抖。点击气泡时先冻结选区，首次发送才插入角标，避免留下空记录。
 - [角标与浮层](src/content/ui/index.ts) 使用独立 Shadow Root。角标的宿主为 `span[data-citeask]`，内部使用 `sup` 和有键盘焦点的按钮。回答面板以选区末端或角标为定位参照，固定在视口内。滚动、窗口变化和面板尺寸变化时重新定位。
 - [Markdown 渲染](src/content/ui/markdown.ts) 使用 marked、highlight.js 和 DOMPurify。原始 HTML 转义，禁用远程图片，仅保留 HTTP(S) 链接。支持 JS、TS、Python、C、C++、Bash、JSON 等常用语言，其他代码按纯文本展示。
-- [后台路由](src/background/index.ts) 用扩展 [Port](https://developer.chrome.com/docs/extensions/develop/concepts/messaging) 传递完整回答快照。网页任务先登记空白页的 tabId 再导航，校验顶层发送方、站点和任务 ID。后台输入前及点击前检查是否为新对话，检测到草稿或已有消息即取消。用户主动切入该页时停止自动操作，保留该标签页。
+- [后台路由](src/background/index.ts) 用扩展 [Port](https://developer.chrome.com/docs/extensions/develop/concepts/messaging) 传递完整回答快照。网页任务校验同一标签页、来源、路径、子框架身份和一次性任务 ID。输入前及点击前检查是否为新对话，检测到草稿或已有消息即取消。任务完成、取消或路由切换时移除框架。
 
 ## 3. SPA、锚点恢复与流式回答
 
@@ -106,7 +106,7 @@ interface SiteAdapter {
 
 1. 为 [Site](src/shared/types.ts) 添加站点名，在 [settings.ts](src/shared/settings.ts) 增加开关名称和默认值。同步更新清单的 `content_scripts.matches`，并为已有用户的设置补上新字段。
 2. 在 [adapters/index.ts](src/adapters/index.ts) 继承 `DomAdapter` 或直接实现接口，在 `getAdapter` 按精确域名注册。优先使用稳定角色属性、消息 ID 和可访问名称。ChatGPT 的布局变体可参考 [角色属性变化记录](https://github.com/steipete/oracle/issues/517) 与 [搜索单元属性变化记录](https://github.com/nowledge-co/community/issues/942)。
-3. 在 [page.ts](src/background/page.ts) 配置新对话首页并加入 `siteOf` 发送方校验。为该站点实现空白会话校验、受控输入、发送和生成结束识别。对草稿、已有消息、无法判断的按钮和重定向保守处理，避免误提交。
+3. 在 [index.ts](src/background/index.ts) 加入 `siteOf` 发送方校验。为该站点实现空白会话校验、受控输入、发送和生成结束识别。对草稿、已有消息、无法判断的按钮和重定向保守处理，避免误提交。
 4. 在 [单测](tests/adapters.test.ts) 和 [浏览器用例](e2e/extension.spec.ts) 增加站点 DOM 样本，至少覆盖用户消息排除、流式节点替换、后台有草稿、主页面跳转和取消。
 
 ### 配置兼容 API
@@ -123,11 +123,11 @@ interface SiteAdapter {
 
 ### DeepSeek 卡在生成中的排查
 
-0.1.3 区分点击发送、发起请求、建立响应流和出现正文。后台页加载超过 25 秒或跳到登录页时会提示错误。已检测到会话或生成请求时，允许等待较长的思考过程，受 180 秒总时限约束。
+面板区分点击发送、发起请求、建立响应流和出现正文。页内框架加载超过 20 秒或跳到登录页时会提示错误。已检测到会话或生成请求时，允许等待较长的思考过程，受 180 秒总时限约束。
 
-DeepSeek 追问在原角标内完成，无需点开后台页或刷新主对话。仅在带任务标记的 DeepSeek 专用页面，扩展为暂停的动画帧提供定时器回退，并让页面按可见状态渲染。浏览器焦点仍在原标签页。主动切换到任务页会终止自动操作。
+DeepSeek 追问在原角标内显示。只有带任务标记的 DeepSeek 首页子框架才会安装流式观察器，原对话页的 fetch 保持不变。
 
-如果获取到会话 ID 后约 6 秒仍无正文，或流式输出长时间停顿，扩展会额外打开一个只读后台页。若第一份历史快照尚未保存回答，扩展约每 12 秒重新加载这条历史，直至收到正文、取消或超时。历史页只核对会话路径和提问全文（忽略空白）并返回结果，绝不重复提交。如果站点没有提供可识别的会话 ID，历史恢复无法运行。
+如果获取到会话 ID 后约 6 秒仍无正文，扩展会在同一标签页中加载只读会话快照。若第一份历史快照尚未保存回答，扩展约每 12 秒重新加载这条历史，直至收到正文、取消或超时。历史页只核对会话路径和提问全文（忽略空白）并返回结果，绝不重复提交。如果站点没有提供可识别的会话 ID，历史恢复无法运行。
 
 ### 管理左侧历史
 
@@ -149,7 +149,7 @@ DeepSeek 追问在原角标内完成，无需点开后台页或刷新主对话�
 | `npm run typecheck` | 严格 TypeScript 检查 |
 | `npm test` | Vitest 单测 |
 | `npm run build` | 检查类型并构建 `dist/` |
-| `npm run package` | 生成可解压加载的 `CiteAsk-0.1.3.zip` |
+| `npm run package` | 生成可解压加载的 `CiteAsk-0.2.0.zip` |
 | `npx playwright install --no-shell chromium` | 首次准备 Chromium 测试环境 |
 | `npm run test:e2e` | 重新构建后用 Chromium 加载扩展 |
 | `npm run check` | 单测、类型检查、构建及浏览器验证 |

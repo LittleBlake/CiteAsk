@@ -1,14 +1,14 @@
 import { mountSidebar } from './sidebar'
 import { getAdapter, type SiteAdapter } from '../adapters'
-import { READY, RELAY } from '../shared/transport'
 import { readSettings, defaults, type Settings } from '../shared/settings'
 import { mountReader, routeKey } from './reader'
 import { runRelay } from './transport'
 
 async function start(adapter: SiteAdapter) {
-  const role = await chrome.runtime.sendMessage(READY)
-  if (role === RELAY) return runRelay(adapter)
-  if (role !== 'reader') return
+  if (window !== top) {
+    if (/^citeask:[a-f0-9-]{36}$/.test(window.name)) runRelay(adapter)
+    return
+  }
   let settings = await readSettings()
   let reader: ReturnType<typeof mountReader> | undefined
   let route = ''

@@ -173,7 +173,7 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
       paint(thread)
     }
     try {
-      if (mode === 'page') progress.set(id, '正在打开后台新对话…')
+      if (mode === 'page') progress.set(id, '正在连接本站…')
       const cancel = requestAnswer(request, ({ type, text }) => {
         if (type === 'status' || type === 'submitted') {
           progress.set(id, text)
@@ -222,7 +222,12 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
     send: question => generate(question),
     retry: () => generate(active?.turns.at(-1)?.question ?? '', true),
     stop: () => active && jobs.get(active.id)?.(),
-    settings: () => { void chrome.runtime.sendMessage(OPTIONS) },
+    settings: () => { void chrome.runtime.sendMessage(OPTIONS).then(opened => {
+      if (!opened && active) {
+        active.error = '请点击浏览器工具栏中的 CiteAsk 图标更改设置。'
+        paint(active)
+      }
+    }) },
   })
   const observer = new MutationObserver(scheduleRefresh)
   observer.observe(document.documentElement, { childList: true, characterData: true, subtree: true })

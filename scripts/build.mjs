@@ -6,7 +6,7 @@ await build({
   ...config,
   build: {
     ...config.build,
-    rollupOptions: { input: ['popup.html', 'options.html'] },
+    rollupOptions: { input: ['popup.html'] },
   },
 })
 

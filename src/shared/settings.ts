@@ -16,12 +16,12 @@ export const presets = {
 export const defaults: Settings = {
   enabled: { chatgpt: true, deepseek: true },
   mode: 'page',
-  ...presets.openai,
+  ...presets.deepseek,
 }
 
 export async function readSettings(): Promise<Settings> {
   const { settings } = await chrome.storage.local.get('settings') as { settings?: Settings }
-  return settings ?? structuredClone(defaults)
+  return { ...structuredClone(defaults), ...settings, mode: settings?.mode === 'api' ? 'api' : 'page' }
 }
 
 export function parseBaseURL(value: string): { baseURL: string; pattern: string } {

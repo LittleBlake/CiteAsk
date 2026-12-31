@@ -73,9 +73,11 @@ async function ask(page: Page) {
 let context: BrowserContext
 let page: Page
 let extensionURL: string
+let opened: string[]
 let submitted: string[]
 
 test.beforeEach(async () => {
+  opened = []
   submitted = []
   context = await chromium.launchPersistentContext('', {
     headless: true,
@@ -95,6 +97,7 @@ test.beforeEach(async () => {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
   extensionURL = 'chrome-extension://' + new URL(worker.url()).hostname
   page = context.pages()[0]
+  context.on('page', tab => opened.push(tab.url()))
 })
 
 test.afterEach(async () => { await context?.close() })
@@ -123,7 +126,7 @@ for (const url of ['https://chatgpt.com/c/alpha', 'https://chat.deepseek.com/a/c
     expect(submitted[0]).toContain(quote)
     expect(submitted[0]).toContain(question)
     expect(submitted[0]).toContain('任务按顺序提交')
-    expect(context.pages()).toHaveLength(1)
+    expect(opened).toEqual([])
     await page.screenshot({ path: info.outputPath('answer.png') })
     await button(page, '收起追问').click()
     await expect(dialog).toBeHidden()
@@ -181,11 +184,13 @@ test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并
   await ask(page)
   await expect(page.locator('.answer')).toHaveText('第一段')
   await expect(button(page, '停止生成')).toBeVisible()
-  const relay = context.pages().find(tab => tab !== page)!
+  const relay = page.frames().find(frame => frame !== page.mainFrame())!
+  expect(opened).toEqual([])
   await relay.evaluate(() => (window as unknown as { finish(): void }).finish())
   await expect(page.locator('.answer')).toHaveText('第一段第二段')
   await expect(button(page, '重新生成')).toBeVisible()
-  await expect.poll(() => context.pages().length).toBe(1)
+  await expect.poll(() => page.frames().length).toBe(1)
+  expect(opened).toEqual([])
 })
 
 test('DeepSeek 后台会话按 ID 隐藏，刷新后仍隐藏，普通对话和正文链接不受影响', async () => {
@@ -303,7 +308,7 @@ test('后台首页有草稿时拒绝发送，重新生成失败保留原回答',
   await expect.poll(() => context.pages().length).toBe(1)
 })
 
-test('主会话在生成中跳转时释放后台标签页，原角标可恢复', async () => {
+test('主会话在生成中跳转时释放页内框架，原角标可恢复', async () => {
   await page.goto('https://chat.deepseek.com/a/chat/s/original')
   await ask(page)
   await expect.poll(() => submitted.length).toBe(1)
@@ -319,8 +324,11 @@ test('主会话在生成中跳转时释放后台标签页，原角标可恢复',
 
 test('独立 API 不转发网页上下文、无后台网页、设置不落盘密钥', async ({}, info) => {
   const options = await context.newPage()
-  await options.goto(extensionURL + '/options.html')
-  await options.getByRole('radio', { name: /独立 API/ }).check()
+  await options.goto(extensionURL + '/popup.html')
+  await expect(options.locator('#key')).toBeHidden()
+  await options.locator('#save').click()
+  await expect(options.getByRole('status')).toContainText('使用网页版')
+  await options.locator('#source').selectOption('api')
   await options.locator('#provider').selectOption('deepseek')
   await options.locator('#key').fill('dummy-key')
   await options.screenshot({ path: info.outputPath('options.png'), fullPage: true })
@@ -345,5 +353,17 @@ test('独立 API 不转发网页上下文、无后台网页、设置不落盘密
   await expect(page.locator('.answer')).toContainText(quote)
   await expect(page.locator('.answer')).not.toContainText('任务按顺序提交')
   expect(submitted).toHaveLength(0)
-  expect(context.pages()).toHaveLength(1)
+  expect(opened).toHaveLength(1)
+})
+
+test('站点禁止嵌入时不创建标签、不切换 API', async () => {
+  await context.route('https://chat.deepseek.com/', route => route.fulfill({
+    headers: { 'X-Frame-Options': 'DENY' }, contentType: 'text/html', body: fixture(true, true),
+  }))
+  await page.goto('https://chat.deepseek.com/a/chat/s/blocked')
+  await ask(page)
+  await expect(page.getByRole('alert')).toContainText('嵌入限制', { timeout: 26000 })
+  await expect.poll(() => page.frames().length).toBe(1)
+  expect(opened).toEqual([])
+  expect(submitted).toEqual([])
 })

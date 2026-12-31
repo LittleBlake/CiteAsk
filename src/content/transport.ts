@@ -3,9 +3,9 @@ import type { SiteAdapter } from '../adapters'
 import type { AskRequest } from '../shared/prompt'
 import { ASK, RELAY, errorText, send, type Reply } from '../shared/transport'
 
-/** Only the newly created background tab takes this path. */
+
 export function runRelay(adapter: SiteAdapter) {
-  const port = chrome.runtime.connect({ name: RELAY })
+  const port = chrome.runtime.connect({ name: RELAY + window.name.slice(8) })
   const controller = new AbortController()
   const { signal } = controller
   function cleanup() {
@@ -116,11 +116,14 @@ export function runRelay(adapter: SiteAdapter) {
 
 export function requestAnswer(request: AskRequest, done: (message: Reply) => void) {
   const port = chrome.runtime.connect({ name: ASK })
+  const frames = new Map<string, HTMLElement>()
   let finished = false
   // MV3 can suspend an idle worker even with an open port. Limit traffic to live jobs.
   const heartbeat = window.setInterval(() => send(port, { ping: true }), 20_000)
   function end() {
     finished = true
+    for (const host of frames.values()) host.remove()
+    frames.clear()
     clearInterval(heartbeat)
     port.disconnect()
   }
@@ -129,8 +132,26 @@ export function requestAnswer(request: AskRequest, done: (message: Reply) => voi
     end()
     done({ type: 'error', text: '与扩展的连接已中断，请重试。' })
   })
-  port.onMessage.addListener((message: Reply) => {
+  port.onMessage.addListener((message: Reply | { type: 'frame'; id: string; path: string }) => {
     if (finished) return
+    if (message.type === 'frame') {
+      const { id, path } = message
+      if (request.mode !== 'page' || (path !== '/' && !sessionPath('deepseek', path))) return
+      frames.get(id)?.remove()
+      const host = document.createElement('div')
+      host.inert = true
+      host.style.cssText = 'position:fixed!important;inset:0 auto auto 0!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important'
+      const frame = document.createElement('iframe')
+      frame.name = 'citeask:' + id
+      frame.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-forms')
+      frame.width = '1024'
+      frame.height = '768'
+      frame.src = location.origin + path
+      host.attachShadow({ mode: 'closed' }).append(frame)
+      frames.set(id, host)
+      document.documentElement.append(host)
+      return
+    }
     if (message.type === 'done' || message.type === 'error') end()
     done(message)
   })

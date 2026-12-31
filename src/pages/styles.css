@@ -1,7 +1,7 @@
 * { box-sizing: border-box }
 :root { color-scheme: light dark; --bg: #f6f8fa; --paper: white; --ink: #142336; --soft: #59697c; --rule: #dce4e9; --accent: #08675f; --tint: #e8f6f2; --switch: #bbc7d1 }
 body { margin: 0; font: 14px/1.65 system-ui,"Microsoft YaHei",sans-serif; color: var(--ink); background: var(--bg) }
-body.popup { width: 302px; padding: 20px; background: var(--paper) }
+body.popup { width: 354px; padding: 16px; background: var(--paper) }
 main { width: min(560px, 100% - 40px); margin: 42px auto }
 header, footer, #sites label, .source { display: flex; align-items: center; gap: 10px }
 h1, h2, h3, p { margin: 0 }
@@ -34,7 +34,16 @@ button { background: transparent; border: 0; border-radius: 9px; padding: 9px 17
 button:hover { background: var(--tint) }
 button.primary { background: #08675f; color: #fff }
 button.primary:hover { background: #095952 }
-.popup .primary { margin-top: 16px; width: 100% }
+.popup .primary { flex: 1 }
+.popup footer { margin: 10px 0 }
+.popup fieldset.box { padding: 12px }
+.popup fieldset label:not(:first-child) { margin-top: 8px }
+.popup input, .popup select { padding-block: 5px }
+.popup input[type=checkbox] { padding: 3px }
+.popup p { margin: 9px 0 }
+.popup small { font-size: 12px }
+.popup [role=status]:not(:empty) { width: 100% }
+.popup [hidden] { display:none }
 #history { margin-top: 12px; font-size: 13px }
 #history summary { cursor: pointer; color: var(--accent) }
 #records { max-height: 188px; overflow-y: auto; margin: 8px 0 }

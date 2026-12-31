@@ -81,7 +81,7 @@ export const compatibleApi: ApiProvider = {
   async generate(settings, prompt, update, signal) {
     const { baseURL, pattern } = parseBaseURL(settings.baseURL)
     const key = await readCredential(baseURL)
-    if (!key) throw new Error('请在设置中输入 API Key。重启浏览器后需要重新填写。')
+    if (!key) throw new Error('请点面板右上角的「API」填写密钥，保存后点「重新生成」。')
     if (!(await chrome.permissions.contains({ origins: [pattern] }))) {
       throw new Error('缺少该接口的访问权限，请重新保存设置。')
     }

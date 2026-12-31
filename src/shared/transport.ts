@@ -1,6 +1,5 @@
 export const ASK = 'citeask:ask'
 export const RELAY = 'citeask:relay'
-export const READY = 'citeask:ready'
 export const OPTIONS = 'citeask:options'
 
 export type Reply =
