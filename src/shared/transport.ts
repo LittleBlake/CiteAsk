@@ -4,7 +4,7 @@ export const READY = 'citeask:ready'
 export const OPTIONS = 'citeask:options'
 
 export type Reply =
-  | { type: 'update' | 'done' | 'status'; text: string }
+  | { type: 'update' | 'done' | 'status' | 'submitted'; text: string }
   | { type: 'error'; text: string }
 
 export function send(port: chrome.runtime.Port, message: unknown): boolean {

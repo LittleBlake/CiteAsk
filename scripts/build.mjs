@@ -11,7 +11,7 @@ await build({
 })
 
 // MV3 静态 content script 是经典脚本。每个入口自包含，不依赖运行时加载远程代码。
-for (const [name, format] of [['content', 'iife'], ['background', 'es']]) {
+for (const [name, format] of [['content', 'iife'], ['stream', 'iife'], ['background', 'es']]) {
   await build({
     configFile: false,
     publicDir: false,

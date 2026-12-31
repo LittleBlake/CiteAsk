@@ -11,7 +11,7 @@ export interface SiteAdapter {
   getTextNodes(container: HTMLElement): Text[]
   injectAskButton(button: HTMLElement): void
   submitPrompt(prompt: string, signal: AbortSignal): Promise<void>
-  onResponseComplete(onUpdate: (fullText: string) => void, signal: AbortSignal): Promise<string>
+  onResponseComplete(onUpdate: (fullText: string) => void, signal: AbortSignal, accepted?: () => boolean): Promise<string>
 }
 
 function roleSelectors(role: ChatMessage['role']) {
@@ -67,10 +67,10 @@ abstract class DomAdapter implements SiteAdapter {
     return sendToComposer(this.site, this.selector, prompt, signal)
   }
 
-  onResponseComplete(onUpdate: (text: string) => void, signal: AbortSignal) {
+  onResponseComplete(onUpdate: (text: string) => void, signal: AbortSignal, accepted?: () => boolean) {
     return readResponse(() => this.getMessages().reverse().find(message =>
       message.role === 'assistant' && message.element.textContent?.trim()
-    ), onUpdate, signal)
+    ), onUpdate, signal, accepted)
   }
 }
 

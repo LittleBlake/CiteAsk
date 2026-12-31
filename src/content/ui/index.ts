@@ -12,12 +12,14 @@ export interface PanelState {
   turns: Turn[]
   busy: boolean
   progress?: string
+  inspectable?: boolean
   error?: string
   mode: Mode
 }
 
 interface Actions {
   ask(): void
+  inspect?(): void
   send(text: string): void
   retry(): void
   stop(): void
@@ -80,7 +82,8 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
   error.setAttribute('role', 'alert')
   const retry = button('重新生成', actions.retry, 'retry', 'retry')
   retry.append('重新生成')
-  history.append(turns, status, error, retry)
+  const inspect = button('查看追问页', () => actions.inspect?.(), undefined, 'retry')
+  history.append(turns, status, inspect, error, retry)
 
   const confirmation = el('div', 'confirmation', '删除这组追问和回答？')
   confirmation.hidden = true
@@ -218,6 +221,7 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
     remove.hidden = !hasTurns || state.busy
     history.hidden = !hasTurns && !state.error && !state.busy
     status.hidden = !state.busy
+    inspect.hidden = !state.busy || !state.inspectable
     status.textContent = state.progress ?? '正在生成'
     retry.hidden = state.busy || !hasTurns
     error.hidden = !state.error

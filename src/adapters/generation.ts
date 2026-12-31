@@ -126,6 +126,8 @@ export async function sendToComposer(site: Site, messageSelector: string, prompt
   assertNewChat()
   if (!editor.isConnected || readInput(editor).trim()) throw new Error('输入框已改变或有草稿，已取消发送')
   writeInput(editor, prompt)
+  // DeepSeek 的受控输入与按钮回调分开更新，不能在 input 的同一轮事件里点击。
+  const readyAt = Date.now() + (deepSeek ? 250 : 0)
 
   function assertDraft() {
     assertNewChat()
@@ -138,6 +140,7 @@ export async function sendToComposer(site: Site, messageSelector: string, prompt
   const arrow = deepSeek ? ', [role="button"]:has(path[d^="M8.3125 0.980206"])' : ''
   const button = await waitUntil(() => {
     assertDraft()
+    if (Date.now() < readyAt) return null
     const form = editor.closest('form') ?? document
     return Array.from(form.querySelectorAll<HTMLElement>(send + arrow)).find(enabled) ?? null
   }, signal, 10_000, '未找到可用的发送按钮，请切换 API 模式')
@@ -150,6 +153,7 @@ export function readResponse(
   last: () => { role: string; element: HTMLElement } | undefined,
   onUpdate: (text: string) => void,
   signal: AbortSignal,
+  accepted?: () => boolean,
 ) {
   let previous = ''
   let quietSince = Date.now()
@@ -160,7 +164,7 @@ export function readResponse(
     const message = last()
     const busy = generating()
     sawStop ||= busy
-    if (!previous && !busy && Date.now() - started > 30_000 && !document.querySelector('.ds-think-content')) {
+    if (!message && !previous && !busy && !document.querySelector('.ds-think-content') && !accepted?.() && Date.now() - started > 30_000) {
       throw new Error('网页未返回正文，请检查发送是否成功、登录状态或切换 API 模式。')
     }
     if (message?.role !== 'assistant') return null

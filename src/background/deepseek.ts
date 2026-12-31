@@ -1,13 +1,20 @@
-// executeScript 会序列化此函数。所有依赖必须留在函数内。
+// 在页面脚本缓存 fetch 前安装，只有收到对应追问任务的启动消息才观察一次请求。
 export function watchDeepSeek(channel: string) {
   if (location.origin !== 'https://chat.deepseek.com') return
   const original = window.fetch
+  let armed = false
   let reader: ReadableStreamDefaultReader<string> | undefined
   function restore() {
+    armed = false
     if (window.fetch === intercept) window.fetch = original
   }
   function stop(event: MessageEvent) {
-    if (event.source !== window || event.data?.cancel !== channel) return
+    if (event.source !== window) return
+    if (event.data?.arm === channel) {
+      armed = true
+      return
+    }
+    if (event.data?.cancel !== channel) return
     restore()
     window.removeEventListener('message', stop)
     void reader?.cancel().catch(() => {})
@@ -21,7 +28,15 @@ export function watchDeepSeek(channel: string) {
       emit('error', 'DeepSeek 请求失败（HTTP ' + response.status + '），请检查登录状态或稍后再试。')
       return
     }
-    if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) return
+    const mime = response.headers.get('content-type') ?? ''
+    if (mime.includes('application/json')) {
+      const body = await response.clone().json()
+      if (body?.code || body?.data?.biz_code) emit('error', 'DeepSeek 未接受请求，请在网页检查登录、额度或验证提示。')
+      else emit('fallback', '')
+      return
+    }
+    if (!response.body || !mime.includes('text/event-stream')) return emit('fallback', '')
+    emit('receiving', 'DeepSeek 已建立响应流，正在等待正文…')
     reader = response.clone().body!.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
     let answer = ''
@@ -83,9 +98,11 @@ export function watchDeepSeek(channel: string) {
   }
   const intercept: typeof fetch = function (input, init) {
     const result = original.call(window, input, init)
+    if (!armed) return result
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
-    if (url.origin === location.origin && url.pathname === '/api/v0/chat/completion') {
+    if (url.origin === location.origin && /^\/api\/v\d+\/chat\/completion\/?$/.test(url.pathname)) {
       restore()
+      emit('request', 'DeepSeek 已发起请求，等待服务器响应…')
       void result.then(observe).catch(() => emit('fallback', ''))
     }
     return result

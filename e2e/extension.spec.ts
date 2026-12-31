@@ -148,11 +148,17 @@ for (const url of ['https://chatgpt.com/c/alpha', 'https://chat.deepseek.com/a/c
 }
 
 test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并正常结束', async () => {
-  await context.route('https://chat.deepseek.com/', route => route.fulfill({
+  await context.route('https://chat.deepseek.com/api/v0/chat/completion', route => route.fulfill({
+    contentType: 'text/event-stream',
+    body: 'data: {"v":"simulated"}\n\n',
+  }))
+  await context.route(/^https:\/\/chat\.deepseek\.com\/(?:#.*)?$/, route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
     body: `<textarea id="chat-input"></textarea><button aria-label="发送">发送</button>
     <script>
-      window.fetch = async () => new Response(new ReadableStream({
+      const cachedFetch = window.fetch.bind(window)
+      // Keep the real fetch and control only the timing of the cloned response stream.
+      Response.prototype.clone = () => new Response(new ReadableStream({
         start(controller) {
           const emit = patch => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(patch) + '\\n\\n'))
           emit({v:{response:{fragments:[{type:'THINK',content:'思考'}]}}})
@@ -166,7 +172,9 @@ test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并
           }
         }
       }), {headers:{'Content-Type':'text/event-stream'}})
-      document.querySelector('button').onclick = () => fetch('/api/v0/chat/completion').then(r => r.text())
+      let ready = false
+      document.querySelector('textarea').oninput = () => setTimeout(() => ready = true, 100)
+      document.querySelector('button').onclick = () => ready && cachedFetch('/api/v0/chat/completion').then(r => r.text())
     </script>`,
   }))
   await page.goto('https://chat.deepseek.com/a/chat/s/stream')
@@ -177,6 +185,47 @@ test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并
   await relay.evaluate(() => (window as unknown as { finish(): void }).finish())
   await expect(page.locator('.answer')).toHaveText('第一段第二段')
   await expect(button(page, '重新生成')).toBeVisible()
+  await expect.poll(() => context.pages().length).toBe(1)
+})
+
+test('DeepSeek 未接收自动点击时，可查看追问页手动发送且只回传一次', async () => {
+  await context.route(/^https:\/\/chat\.deepseek\.com\/(?:#.*)?$/, route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: fixture(true, true).replace('const editor =', 'if (!event.isTrusted) return; const editor ='),
+  }))
+  await page.goto('https://chat.deepseek.com/a/chat/s/manual')
+  await ask(page)
+  await expect(page.getByRole('status')).toContainText('尚未确认发送')
+  await button(page, '查看追问页').click()
+  const relay = context.pages().find(tab => tab !== page)!
+  await expect.poll(() => relay.evaluate(() => document.visibilityState)).toBe('visible')
+  await relay.getByRole('button', { name: '发送' }).click()
+  await page.bringToFront()
+  await expect(page.locator('.answer')).toContainText('有可能')
+  await expect(button(page, '重新生成')).toBeVisible()
+  expect(submitted).toHaveLength(1)
+  expect(relay.isClosed()).toBe(false)
+})
+
+test('DeepSeek 已保存历史但原页无流和正文时，从同一会话只读找回，不重复提问', async () => {
+  await context.route(/^https:\/\/chat\.deepseek\.com\/(?:#.*)?$/, route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<textarea id="chat-input"></textarea><button aria-label="发送">发送</button>
+      <script>document.querySelector('button').onclick = () => {
+        window.recordPrompt(document.querySelector('textarea').value)
+        history.pushState({}, '', '/a/chat/s/generated-123')
+      }</script>`,
+  }))
+  await context.route('https://chat.deepseek.com/a/chat/s/generated-123', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<div class="ds-message" id="prompt"></div>
+      <div class="ds-message"><div class="ds-markdown">历史中已有的回答</div></div>
+      <script>document.querySelector('#prompt').textContent = ${JSON.stringify(submitted[0])}</script>`,
+  }))
+  await page.goto('https://chat.deepseek.com/a/chat/s/source')
+  await ask(page)
+  await expect(page.locator('.answer')).toHaveText('历史中已有的回答', { timeout: 30_000 })
+  expect(submitted).toHaveLength(1)
   await expect.poll(() => context.pages().length).toBe(1)
 })
 

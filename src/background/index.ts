@@ -27,6 +27,7 @@ chrome.runtime.onConnect.addListener(port => {
   const controller = new AbortController()
   const { signal } = controller
   let started = false
+  let inspect: (() => void) | undefined
   const timeout = setTimeout(() => {
     send(port, { type: 'error', text: '等待回答超时，请确认站点登录状态或检查 API 设置。' })
     controller.abort()
@@ -37,18 +38,21 @@ chrome.runtime.onConnect.addListener(port => {
     clearTimeout(timeout)
     controller.abort()
   })
-  port.onMessage.addListener(async (request: AskRequest) => {
-    if (started) return // 每个端口只执行一次，此后仅接收心跳。
+  port.onMessage.addListener(async (request: AskRequest & { inspect?: boolean }) => {
+    if (started) {
+      if (request.inspect) inspect?.()
+      return
+    }
     started = true
     try {
       const settings = await readSettings()
       signal.throwIfAborted()
       if (!settings.enabled[site] || request.mode !== settings.mode) throw new Error('配置已更改，请重新发起追问。')
       const prompt = buildPrompt(request)
-      const update = (text: string, status = false) => send(port, { type: status ? 'status' : 'update', text })
+      const update = (text: string, type: 'submitted' | 'status' | 'update' = 'update') => send(port, { type, text })
       const answer = settings.mode === 'api'
         ? await compatibleApi.generate(settings, prompt, update, signal)
-        : await askPage(site, windowId, prompt, update, signal)
+        : await askPage(site, windowId, prompt, update, signal, open => { inspect = open })
       send(port, { type: 'done', text: answer })
     } catch (error) {
       if (!signal.aborted) send(port, { type: 'error', text: errorText(error) })
