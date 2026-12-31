@@ -45,7 +45,7 @@ chrome.runtime.onConnect.addListener(port => {
       signal.throwIfAborted()
       if (!settings.enabled[site] || request.mode !== settings.mode) throw new Error('配置已更改，请重新发起追问。')
       const prompt = buildPrompt(request)
-      const update = (text: string) => send(port, { type: 'update', text })
+      const update = (text: string, status = false) => send(port, { type: status ? 'status' : 'update', text })
       const answer = settings.mode === 'api'
         ? await compatibleApi.generate(settings, prompt, update, signal)
         : await askPage(site, windowId, prompt, update, signal)

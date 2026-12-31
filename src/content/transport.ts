@@ -7,17 +7,43 @@ export function runRelay(adapter: SiteAdapter) {
   const port = chrome.runtime.connect({ name: RELAY })
   const controller = new AbortController()
   const { signal } = controller
-  port.onDisconnect.addListener(() => controller.abort())
-  const start = async ({ prompt }: { prompt: string }) => {
+  function cleanup() {
+    controller.abort()
+  }
+  port.onDisconnect.addListener(cleanup)
+  const start = async ({ prompt, channel }: { prompt: string; channel: string }) => {
     port.onMessage.removeListener(start)
+    let streaming = false
+    let domResult: Reply | undefined
+    function finishDOM(reply: Reply) {
+      domResult = reply
+      if (!streaming && !signal.aborted) send(port, reply)
+    }
+    if (adapter.site === 'deepseek') {
+      window.addEventListener('message', event => {
+        if (event.source !== window || event.origin !== location.origin || event.data?.channel !== channel) return
+        const { type, text } = event.data
+        if (type === 'fallback') {
+          streaming = false
+          if (domResult) finishDOM(domResult)
+          return
+        }
+        if (!['update', 'done', 'error'].includes(type) || typeof text !== 'string') return
+        streaming = true
+        send(port, { type, text })
+        if (type !== 'update') cleanup()
+      }, { signal })
+      signal.addEventListener('abort', () => window.postMessage({ cancel: channel }, location.origin), { once: true })
+    }
     try {
       await adapter.submitPrompt(prompt, signal)
+      if (!streaming) send(port, { type: 'status', text: '已点击发送，等待网页回复…' })
       const text = await adapter.onResponseComplete(
-        text => send(port, { type: 'update', text }), signal,
+        text => !streaming && send(port, { type: 'update', text }), signal,
       )
-      send(port, { type: 'done', text })
+      finishDOM({ type: 'done', text })
     } catch (error) {
-      if (!signal.aborted) send(port, { type: 'error', text: errorText(error) })
+      finishDOM({ type: 'error', text: errorText(error) })
     }
   }
   port.onMessage.addListener(start)
@@ -40,7 +66,7 @@ export function requestAnswer(request: AskRequest, done: (message: Reply) => voi
   })
   port.onMessage.addListener((message: Reply) => {
     if (finished) return
-    if (message.type !== 'update') end()
+    if (message.type === 'done' || message.type === 'error') end()
     done(message)
   })
   port.postMessage(request)

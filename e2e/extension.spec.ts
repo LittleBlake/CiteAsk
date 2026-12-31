@@ -147,6 +147,39 @@ for (const url of ['https://chatgpt.com/c/alpha', 'https://chat.deepseek.com/a/c
   })
 }
 
+test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并正常结束', async () => {
+  await context.route('https://chat.deepseek.com/', route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<textarea id="chat-input"></textarea><button aria-label="发送">发送</button>
+    <script>
+      window.fetch = async () => new Response(new ReadableStream({
+        start(controller) {
+          const emit = patch => controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(patch) + '\\n\\n'))
+          emit({v:{response:{fragments:[{type:'THINK',content:'思考'}]}}})
+          emit({v:'内部推理'})
+          emit({p:'response/fragments',o:'APPEND',v:[{type:'RESPONSE',content:''}]})
+          emit({p:'response/fragments/-1/content',o:'APPEND',v:'第一段'})
+          window.finish = () => {
+            emit({v:'第二段'})
+            emit({p:'response/status',v:'FINISHED'})
+            controller.close()
+          }
+        }
+      }), {headers:{'Content-Type':'text/event-stream'}})
+      document.querySelector('button').onclick = () => fetch('/api/v0/chat/completion').then(r => r.text())
+    </script>`,
+  }))
+  await page.goto('https://chat.deepseek.com/a/chat/s/stream')
+  await ask(page)
+  await expect(page.locator('.answer')).toHaveText('第一段')
+  await expect(button(page, '停止生成')).toBeVisible()
+  const relay = context.pages().find(tab => tab !== page)!
+  await relay.evaluate(() => (window as unknown as { finish(): void }).finish())
+  await expect(page.locator('.answer')).toHaveText('第一段第二段')
+  await expect(button(page, '重新生成')).toBeVisible()
+  await expect.poll(() => context.pages().length).toBe(1)
+})
+
 test('站点开关、追问历史、取消与重试', async () => {
   await page.goto('https://chatgpt.com/c/alpha')
   const popup = await context.newPage()

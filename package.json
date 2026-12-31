@@ -1,6 +1,6 @@
 {
   "name": "citeask",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "在 AI 回复中圈选、追问与折叠回答的浏览器扩展",

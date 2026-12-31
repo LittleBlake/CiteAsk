@@ -68,7 +68,9 @@ abstract class DomAdapter implements SiteAdapter {
   }
 
   onResponseComplete(onUpdate: (text: string) => void, signal: AbortSignal) {
-    return readResponse(() => this.getMessages().at(-1), onUpdate, signal)
+    return readResponse(() => this.getMessages().reverse().find(message =>
+      message.role === 'assistant' && message.element.textContent?.trim()
+    ), onUpdate, signal)
   }
 }
 

@@ -10,6 +10,8 @@
 
 ## 安装与使用
 
+**从 0.1.0 升级到 0.1.1** 时，请重新构建后在扩展管理页点击「重新加载」，确认 DeepSeek 站点访问权限，再刷新已有对话页。新版本使用 `scripting` 和 `https://chat.deepseek.com/*` 权限，仅在为追问新建的 DeepSeek 后台页安装一次性流式观察器。
+
 需要 Node.js 22.13+ 和 npm。建议使用 Node.js 24。
 
 ```sh
@@ -55,6 +57,7 @@ src/
   background/
     index.ts               Service Worker 请求路由、超时与中止
     page.ts                同站新标签页的创建、验证与回收
+    deepseek.ts            后台追问页一次性 SSE 观察器
     provider.ts            ApiProvider、兼容接口及 SSE 解码
   pages/                   popup 与 options 的交互、样式
   shared/                  设置、提示词、通信常量与类型
@@ -117,6 +120,12 @@ interface SiteAdapter {
 
 若协议不同，在 [provider.ts](src/background/provider.ts) 实现 `ApiProvider.generate(settings, prompt, update, signal)` 并在 [后台入口](src/background/index.ts) 注册。每次 `update` 发送完整文本，最终返回完整回答，遵守取消信号。沿用 [提示词封装](src/shared/prompt.ts) 将选区与局部历史作为引用。当前没有独立向量库或外部文档检索；如需知识库检索，可对接自己的兼容 API 网关。
 
+### DeepSeek 卡在生成中的排查
+
+0.1.1 会显示打开后台页、检查输入框和等待回复等阶段。后台页加载超过 25 秒、跳到登录页，或提交后 30 秒仍无正文且未检测到生成或思考状态时，会提示具体问题。可先在普通标签页确认已经登录并能发送消息，再点击角标中的「重新生成」。
+
+[流式观察器](src/background/deepseek.ts) 只复制本次网页提交的同源 `/api/v0/chat/completion` 响应流，不重复发送请求，不读取请求头。它解析正文片段，跳过思考片段，收到结束标志时完成。若网页改用其他传输方式或事件格式无法识别，仍可通过页面 DOM 回传。站点改版或浏览器冻结后台页时，此方式也可能失效。
+
 ### 数据边界
 
 - [chrome.storage.local](https://developer.chrome.com/docs/extensions/reference/api/storage) 保存配置、URL 路径、选中原文、追问和回答，不做跨设备同步或额外加密。删除角标只删除对应本地记录。站点历史由站点管理。
@@ -131,7 +140,7 @@ interface SiteAdapter {
 | `npm run typecheck` | 严格 TypeScript 检查 |
 | `npm test` | Vitest 单测 |
 | `npm run build` | 检查类型并构建 `dist/` |
-| `npm run package` | 生成可解压加载的 `CiteAsk-0.1.0.zip` |
+| `npm run package` | 生成可解压加载的 `CiteAsk-0.1.1.zip` |
 | `npx playwright install --no-shell chromium` | 首次准备 Chromium 测试环境 |
 | `npm run test:e2e` | 重新构建后用 Chromium 加载扩展 |
 | `npm run check` | 单测、类型检查、构建及浏览器验证 |

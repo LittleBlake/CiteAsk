@@ -11,6 +11,7 @@ export interface PanelState {
   quote: string
   turns: Turn[]
   busy: boolean
+  progress?: string
   error?: string
   mode: Mode
 }
@@ -217,6 +218,7 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
     remove.hidden = !hasTurns || state.busy
     history.hidden = !hasTurns && !state.error && !state.busy
     status.hidden = !state.busy
+    status.textContent = state.progress ?? '正在生成'
     retry.hidden = state.busy || !hasTurns
     error.hidden = !state.error
     error.textContent = state.error ?? ''

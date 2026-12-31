@@ -103,6 +103,30 @@ describe('new conversation guard', () => {
 })
 
 describe('response observer', () => {
+  it('reads streaming DeepSeek text even when an empty placeholder follows it', async () => {
+    document.body.innerHTML = '<div class="ds-message"><div class="ds-markdown">你好</div></div><div class="ds-message"></div>'
+    const update = vi.fn()
+    const pending = deep.onResponseComplete(update, controller.signal)
+    expect(update).toHaveBeenCalledWith('你好')
+    document.querySelector('.ds-markdown')!.textContent += '，世界'
+    await vi.advanceTimersByTimeAsync(500)
+    expect(update).toHaveBeenLastCalledWith('你好，世界')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await pending).toBe('你好，世界')
+  })
+
+  it('reports silent send failures before the full generation deadline', async () => {
+    const pending = expect(deep.onResponseComplete(vi.fn(), controller.signal)).rejects.toThrow('未返回正文')
+    await vi.advanceTimersByTimeAsync(31_000)
+    await pending
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('reports a DeepSeek login redirect immediately', async () => {
+    vi.stubGlobal('location', new URL('https://chat.deepseek.com/sign_in'))
+    await expect(deep.submitPrompt(prompt, controller.signal)).rejects.toThrow('请先登录')
+  })
+
   it('survives DOM replacements and long pauses while streaming and returns markdown', async () => {
     document.body.innerHTML = '<button data-testid="stop-button"></button><div data-message-author-role="assistant">半句</div>'
     const update = vi.fn()

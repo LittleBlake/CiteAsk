@@ -1,5 +1,6 @@
 import type { Site } from '../shared/types'
 import { send, type Reply } from '../shared/transport'
+import { watchDeepSeek } from './deepseek'
 
 const home: Record<Site, string> = {
   chatgpt: 'https://chatgpt.com/',
@@ -29,7 +30,7 @@ export function getTask(sender?: chrome.runtime.MessageSender) {
 
 chrome.tabs.onActivated.addListener(({ tabId }) => tasks.get(tabId)?.takenOver())
 
-export async function askPage(site: Site, windowId: number, prompt: string, update: (text: string) => void, signal: AbortSignal) {
+export async function askPage(site: Site, windowId: number, prompt: string, update: (text: string, status?: boolean) => void, signal: AbortSignal) {
   signal.throwIfAborted()
   const tab = await chrome.tabs.create({ url: 'about:blank', active: false, windowId })
   const id = tab.id
@@ -41,6 +42,7 @@ export async function askPage(site: Site, windowId: number, prompt: string, upda
     signal.throwIfAborted()
     return await new Promise<string>((resolve, reject) => {
       const fail = (message: string) => reject(new Error(message))
+      const loading = setTimeout(() => fail('后台网页加载超时，请检查网络与登录状态。'), 25_000)
       const removed = (tabId: number) => {
         if (tabId === id) fail('后台追问标签页已关闭。')
       }
@@ -48,6 +50,7 @@ export async function askPage(site: Site, windowId: number, prompt: string, upda
       chrome.tabs.onRemoved.addListener(removed)
       signal.addEventListener('abort', onAbort, { once: true })
       cleanup = () => {
+        clearTimeout(loading)
         chrome.tabs.onRemoved.removeListener(removed)
         signal.removeEventListener('abort', onAbort)
       }
@@ -57,16 +60,27 @@ export async function askPage(site: Site, windowId: number, prompt: string, upda
           keep = true
           fail('已切换至后台标签页，自动操作已停止。')
         },
-        attach(port) {
+        async attach(port) {
           if (relay) return port.disconnect()
           relay = port
+          update('正在检查后台网页和输入框…', true)
           port.onDisconnect.addListener(() => fail('后台网页连接中断，请确认已登录并重试。'))
           port.onMessage.addListener((reply: Reply) => {
             if (reply.type === 'update') update(reply.text)
+            if (reply.type === 'status') update(reply.text, true)
             if (reply.type === 'done') resolve(reply.text)
             if (reply.type === 'error') fail(reply.text)
           })
-          if (!send(port, { prompt })) fail('后台网页连接失败。')
+          // 只观察本任务新建的空白会话，注入失败仍允许使用 DOM 回传。
+          const channel = crypto.randomUUID()
+          if (site === 'deepseek') {
+            await chrome.scripting.executeScript({
+              target: { tabId: id, documentIds: [port.sender!.documentId!] },
+              world: 'MAIN', func: watchDeepSeek, args: [channel],
+            }).catch(() => {})
+          }
+          clearTimeout(loading)
+          if (!signal.aborted && tasks.has(id) && !send(port, { prompt, channel })) fail('后台网页连接失败。')
         },
       })
       void chrome.tabs.update(id, { url: home[site] }).catch(() => fail('无法打开追问页面。'))

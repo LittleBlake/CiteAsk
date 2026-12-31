@@ -33,6 +33,7 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
   const threads = new Map<string, Thread>()
   const markers = new Map<string, HTMLElement>()
   const jobs = new Map<string, () => void>()
+  const progress = new Map<string, string>()
   let mode = initialMode
   let selected: Anchor | null = null
   let active: Thread | undefined
@@ -44,6 +45,7 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
     return {
       quote: thread.anchor.quote, turns: thread.turns, mode,
       busy: jobs.has(thread.id), error: thread.error,
+      progress: progress.get(thread.id),
     }
   }
 
@@ -163,6 +165,7 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
     thread.error = undefined
     const complete = (error?: string) => {
       jobs.delete(id)
+      progress.delete(id)
       // A failed retry must not erase a previously successful answer.
       if (error && previous?.answer) turns[turns.length - 1] = previous
       thread.error = error
@@ -170,7 +173,13 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
       paint(thread)
     }
     try {
+      if (mode === 'page') progress.set(id, '正在打开后台新对话…')
       const cancel = requestAnswer(request, ({ type, text }) => {
+        if (type === 'status') {
+          progress.set(id, text)
+          return paint(thread)
+        }
+        progress.delete(id)
         if (type === 'error') return complete(text)
         turn.answer = text
         if (type === 'done') complete()

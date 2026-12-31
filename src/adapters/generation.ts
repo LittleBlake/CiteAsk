@@ -110,6 +110,7 @@ export async function sendToComposer(site: Site, messageSelector: string, prompt
 
   function assertNewChat() {
     signal.throwIfAborted()
+    if (/^\/(sign_in|login|auth)(\/|$)/.test(location.pathname)) throw new Error('请先登录后台网页，再重新生成。')
     const expected = deepSeek ? 'chat.deepseek.com' : 'chatgpt.com'
     const home = location.pathname === '/' || (deepSeek && /^\/a\/chat\/?$/.test(location.pathname))
     if (location.origin !== 'https://' + expected || !home || location.search || document.querySelector(messageSelector) || generating()) {
@@ -153,10 +154,15 @@ export function readResponse(
   let previous = ''
   let quietSince = Date.now()
   let sawStop = false
+  const started = Date.now()
   return waitUntil(() => {
+    if (/^\/(sign_in|login|auth)(\/|$)/.test(location.pathname)) throw new Error('请先登录后台网页，再重新生成。')
     const message = last()
     const busy = generating()
     sawStop ||= busy
+    if (!previous && !busy && Date.now() - started > 30_000 && !document.querySelector('.ds-think-content')) {
+      throw new Error('网页未返回正文，请检查发送是否成功、登录状态或切换 API 模式。')
+    }
     if (message?.role !== 'assistant') return null
     const answer = markdown(message.element).trim()
     if (busy || answer !== previous) quietSince = Date.now()
