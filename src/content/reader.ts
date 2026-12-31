@@ -34,7 +34,6 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
   const markers = new Map<string, HTMLElement>()
   const jobs = new Map<string, () => void>()
   const progress = new Map<string, string>()
-  const inspections = new Map<string, () => void>()
   let mode = initialMode
   let selected: Anchor | null = null
   let active: Thread | undefined
@@ -47,7 +46,6 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
       quote: thread.anchor.quote, turns: thread.turns, mode,
       busy: jobs.has(thread.id), error: thread.error,
       progress: progress.get(thread.id),
-      inspectable: inspections.has(thread.id),
     }
   }
 
@@ -167,7 +165,6 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
     thread.error = undefined
     const complete = (error?: string) => {
       jobs.delete(id)
-      inspections.delete(id)
       progress.delete(id)
       // A failed retry must not erase a previously successful answer.
       if (error && previous?.answer) turns[turns.length - 1] = previous
@@ -179,7 +176,6 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
       if (mode === 'page') progress.set(id, '正在打开后台新对话…')
       const cancel = requestAnswer(request, ({ type, text }) => {
         if (type === 'status' || type === 'submitted') {
-          if (adapter.site === 'deepseek' && type === 'submitted') inspections.set(id, cancel.inspect)
           progress.set(id, text)
           return paint(thread)
         }
@@ -223,7 +219,6 @@ export function mountReader(adapter: SiteAdapter, route: string, initialMode: Mo
     adapter.injectAskButton(node)
   }, {
     ask, close, remove,
-    inspect: () => active && inspections.get(active.id)?.(),
     send: question => generate(question),
     retry: () => generate(active?.turns.at(-1)?.question ?? '', true),
     stop: () => active && jobs.get(active.id)?.(),

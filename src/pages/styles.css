@@ -35,6 +35,13 @@ button:hover { background: var(--tint) }
 button.primary { background: #08675f; color: #fff }
 button.primary:hover { background: #095952 }
 .popup .primary { margin-top: 16px; width: 100% }
+#history { margin-top: 12px; font-size: 13px }
+#history summary { cursor: pointer; color: var(--accent) }
+#records { max-height: 188px; overflow-y: auto; margin: 8px 0 }
+#records label { display: flex; align-items: center; gap: 8px; padding: 5px; cursor: pointer; overflow-wrap: anywhere }
+#records input { appearance: auto; width: 15px; height: 15px; flex: none; padding: 0 }
+#records input::before { display: none }
+#apply { background: var(--tint); color: var(--accent); width: 100% }
 button:disabled { opacity: .65; cursor: wait }
 [role=status] { font-size: 13px; color: var(--accent) }
 .error { color: #cf4e3a }

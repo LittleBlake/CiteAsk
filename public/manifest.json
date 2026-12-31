@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CiteAsk · 行间追问",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "minimum_chrome_version": "116",
   "description": "选中 ChatGPT、DeepSeek 回复中的一段文字，用可折叠的行内角标继续追问。",
   "permissions": ["storage"],

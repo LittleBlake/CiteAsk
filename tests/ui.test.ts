@@ -57,7 +57,8 @@ describe('CiteAsk panel', () => {
     ui.showPanel(marker, state)
     expect(bubble.hidden).toBe(true)
     expect(document.querySelector('textarea')).toBeNull()
-    expect(root.textContent).toContain('可能留下历史记录')
+    expect(root.textContent).toContain('本站仍会保存会话，侧栏在本机隐藏')
+    expect(root.textContent).not.toContain('查看追问页')
     const toggle = marker.shadowRoot!.querySelector('sup button')!
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))

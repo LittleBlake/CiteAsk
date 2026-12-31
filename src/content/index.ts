@@ -1,3 +1,4 @@
+import { mountSidebar } from './sidebar'
 import { getAdapter, type SiteAdapter } from '../adapters'
 import { READY, RELAY } from '../shared/transport'
 import { readSettings, defaults, type Settings } from '../shared/settings'
@@ -11,6 +12,7 @@ async function start(adapter: SiteAdapter) {
   let settings = await readSettings()
   let reader: ReturnType<typeof mountReader> | undefined
   let route = ''
+  let removeSidebar: (() => void) | undefined
   const lifecycle = new AbortController()
   const { signal } = lifecycle
   function refresh() {
@@ -20,8 +22,13 @@ async function start(adapter: SiteAdapter) {
       reader.destroy()
       reader = undefined
     }
+    if (!settings.enabled[adapter.site]) {
+      removeSidebar?.()
+      removeSidebar = undefined
+    }
     route = next
     if (settings.enabled[adapter.site]) {
+      removeSidebar ??= mountSidebar(adapter)
       reader ??= mountReader(adapter, route, settings.mode, refresh)
       reader.setMode(settings.mode)
     }
@@ -33,6 +40,7 @@ async function start(adapter: SiteAdapter) {
   }
   function teardown() {
     lifecycle.abort()
+    removeSidebar?.()
     clearInterval(timer)
     chrome.storage.onChanged.removeListener(onChange)
     reader?.destroy()

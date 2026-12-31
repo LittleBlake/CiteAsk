@@ -102,6 +102,13 @@ export function watchDeepSeek(channel: string) {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
     if (url.origin === location.origin && /^\/api\/v\d+\/chat\/completion\/?$/.test(url.pathname)) {
       restore()
+      // SPA 路由可能晚于首个响应甚至完全不刷新，只取本次提交的会话 ID。
+      if (typeof init?.body === 'string') {
+        try {
+          const id = JSON.parse(init.body).chat_session_id
+          if (typeof id === 'string' && /^[\w-]+$/.test(id)) emit('session', '/a/chat/s/' + id)
+        } catch { /* 非 JSON 请求沿用地址栏定位 */ }
+      }
       emit('request', 'DeepSeek 已发起请求，等待服务器响应…')
       void result.then(observe).catch(() => emit('fallback', ''))
     }

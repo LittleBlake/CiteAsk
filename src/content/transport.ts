@@ -1,3 +1,4 @@
+import { sessionPath } from '../shared/sessions'
 import type { SiteAdapter } from '../adapters'
 import type { AskRequest } from '../shared/prompt'
 import { ASK, RELAY, errorText, send, type Reply } from '../shared/transport'
@@ -22,7 +23,7 @@ export function runRelay(adapter: SiteAdapter) {
         const user = messages.filter(m => m.role === 'user').at(-1)
         const normalize = (value: string) => value.replace(/\s+/g, '')
         // URL 和实际的提问必须同时匹配，防止重定向或用户切换会话后读错内容。
-        if (location.pathname === job.path && user && messages.at(-1)?.role === 'assistant' &&
+        if (location.pathname === job.path && user &&
             normalize(adapter.getTextNodes(user.element).map(t => t.data).join('')) === normalize(prompt)) {
           send(port, { type: 'done', text })
         }
@@ -30,10 +31,20 @@ export function runRelay(adapter: SiteAdapter) {
       return
     }
     const { channel } = job
+    let bound = false
+    function bindSession() {
+      if (bound || signal.aborted) return
+      const path = sessionPath(adapter.site, location.pathname)
+      if (path) {
+        bound = true
+        send(port, { type: 'session', path })
+      }
+    }
     let streaming = false
     let acknowledged = false
     let domResult: Reply | undefined
     function finishDOM(reply: Reply) {
+      bindSession()
       domResult = reply
       if (!streaming && !signal.aborted) send(port, reply)
     }
@@ -41,6 +52,11 @@ export function runRelay(adapter: SiteAdapter) {
       window.addEventListener('message', event => {
         if (event.source !== window || event.origin !== location.origin || event.data?.channel !== channel) return
         const { type, text } = event.data
+        if (type === 'session' && typeof text === 'string' && !bound && sessionPath('deepseek', text)) {
+          bound = true
+          send(port, { type: 'session', path: text })
+          return
+        }
         if (type === 'request' || type === 'receiving') {
           acknowledged = true
           send(port, { type: 'status', text })
@@ -52,6 +68,7 @@ export function runRelay(adapter: SiteAdapter) {
           return
         }
         if (!['update', 'done', 'error'].includes(type) || typeof text !== 'string') return
+        bindSession()
         streaming = true
         send(port, { type, text })
         if (type !== 'update') cleanup()
@@ -63,17 +80,15 @@ export function runRelay(adapter: SiteAdapter) {
       await adapter.submitPrompt(prompt, signal)
       const deep = adapter.site === 'deepseek'
       send(port, { type: 'submitted', text: acknowledged ? '已发起请求，正在等待正文…' : '已点击发送，正在确认网页是否接收…' })
+      bindSession()
+      const poll = window.setInterval(() => {
+        bindSession()
+        if (bound) clearInterval(poll)
+      }, 500)
+      signal.addEventListener('abort', () => clearInterval(poll), { once: true })
       let confirmed = false
       let warned = false
       const started = Date.now()
-      if (deep) {
-        const recovery = window.setInterval(() => {
-          if (Date.now() - started < 15_000 || !/^\/a\/chat\/s\//.test(location.pathname)) return
-          clearInterval(recovery)
-          if (!streaming) send(port, { type: 'recover', path: location.pathname })
-        }, 1000)
-        signal.addEventListener('abort', () => clearInterval(recovery), { once: true })
-      }
       function accepted() {
         if (acknowledged || confirmed) return true
         if (/^\/a\/chat\/s\//.test(location.pathname) || adapter.getMessages().some(m => m.role === 'user' && m.element.textContent?.trim())) {
@@ -81,10 +96,10 @@ export function runRelay(adapter: SiteAdapter) {
           send(port, { type: 'status', text: 'DeepSeek 已显示会话，正在等待正文…' })
         } else if (!warned && Date.now() - started > 5_000) {
           warned = true
-          send(port, { type: 'status', text: '尚未确认发送。请查看追问页，若仍有草稿，可在该页手动发送。' })
+          send(port, { type: 'status', text: '等待 DeepSeek 确认发送…' })
         }
-        // 留出手动确认时间，不自动重发，以免重复提交。
-        if (!confirmed && Date.now() - started > 60_000) throw new Error('DeepSeek 未确认发送，请检查网页输入框或验证提示。')
+        // 等待站点确认，不自动重发，以免重复提交。
+        if (!confirmed && Date.now() - started > 25_000) throw new Error('DeepSeek 未确认发送，请检查网页输入框或验证提示。')
         return true
       }
       const text = await adapter.onResponseComplete(
@@ -120,5 +135,5 @@ export function requestAnswer(request: AskRequest, done: (message: Reply) => voi
     done(message)
   })
   port.postMessage(request)
-  return Object.assign(end, { inspect: () => send(port, { inspect: true }) })
+  return end
 }

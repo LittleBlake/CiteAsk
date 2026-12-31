@@ -188,23 +188,50 @@ test('DeepSeek 后台不渲染 DOM 时逐段显示正文，跳过思考内容并
   await expect.poll(() => context.pages().length).toBe(1)
 })
 
-test('DeepSeek 未接收自动点击时，可查看追问页手动发送且只回传一次', async () => {
+test('DeepSeek 后台会话按 ID 隐藏，刷新后仍隐藏，普通对话和正文链接不受影响', async () => {
   await context.route(/^https:\/\/chat\.deepseek\.com\/(?:#.*)?$/, route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
-    body: fixture(true, true).replace('const editor =', 'if (!event.isTrusted) return; const editor ='),
+    body: fixture(true, true).replace('/c/background', '/a/chat/s/cite-123'),
   }))
   await page.goto('https://chat.deepseek.com/a/chat/s/manual')
+  async function sidebar() {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('afterbegin', '<aside><a id="copy" href="/a/chat/s/cite-123">追问</a><a id="normal" href="/a/chat/s/manual">普通对话</a></aside>')
+      document.querySelector('#bot')!.insertAdjacentHTML('beforeend', '<a id="link" href="/a/chat/s/cite-123">正文</a>')
+    })
+  }
+  await sidebar()
   await ask(page)
-  await expect(page.getByRole('status')).toContainText('尚未确认发送')
-  await button(page, '查看追问页').click()
-  const relay = context.pages().find(tab => tab !== page)!
-  await expect.poll(() => relay.evaluate(() => document.visibilityState)).toBe('visible')
-  await relay.getByRole('button', { name: '发送' }).click()
-  await page.bringToFront()
+  await expect(button(page, '查看追问页')).toHaveCount(0)
+  await expect(page.locator('#copy')).toBeHidden()
   await expect(page.locator('.answer')).toContainText('有可能')
   await expect(button(page, '重新生成')).toBeVisible()
+  await page.reload()
+  await sidebar()
+  await expect(page.locator('#copy')).toBeHidden()
+  await expect(page.locator('#normal')).toBeVisible()
+  await expect(page.locator('#link')).toBeVisible()
+  await page.locator('#copy').evaluate(el => el.setAttribute('href', '/a/chat/s/other'))
+  await expect(page.locator('#copy')).toBeVisible()
   expect(submitted).toHaveLength(1)
-  expect(relay.isClosed()).toBe(false)
+})
+
+test('侧栏管理可批量隐藏旧记录和恢复普通会话', async () => {
+  await page.goto('https://chat.deepseek.com/a/chat/s/manual')
+  await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin',
+    '<aside><a id="old" href="/a/chat/s/old">旧追问</a><a id="regular" href="/a/chat/s/regular">普通会话</a></aside>'))
+  const popup = await context.newPage()
+  await popup.goto(extensionURL + '/popup.html')
+  await page.bringToFront()
+  await popup.locator('summary').click()
+  await popup.getByLabel('旧追问').check()
+  await popup.getByText('保存侧栏选择').click()
+  await expect(page.locator('#old')).toBeHidden()
+  await expect(page.locator('#regular')).toBeVisible()
+  await popup.locator('summary').click()
+  await popup.getByLabel('旧追问').uncheck()
+  await popup.getByText('保存侧栏选择').click()
+  await expect(page.locator('#old')).toBeVisible()
 })
 
 test('DeepSeek 已保存历史但原页无流和正文时，从同一会话只读找回，不重复提问', async () => {
@@ -216,16 +243,20 @@ test('DeepSeek 已保存历史但原页无流和正文时，从同一会话只�
         history.pushState({}, '', '/a/chat/s/generated-123')
       }</script>`,
   }))
-  await context.route('https://chat.deepseek.com/a/chat/s/generated-123', route => route.fulfill({
+  let reads = 0
+  await context.route(/\/a\/chat\/s\/generated-123(?:#.*)?$/, route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
-    body: `<div class="ds-message" id="prompt"></div>
+    body: ++reads === 1 ? '<div class="ds-message">暂未保存</div>' : `<div class="ds-message" id="prompt"></div>
       <div class="ds-message"><div class="ds-markdown">历史中已有的回答</div></div>
-      <script>document.querySelector('#prompt').textContent = ${JSON.stringify(submitted[0])}</script>`,
+      <script>if (!document.hidden && document.visibilityState === 'visible') {
+        requestAnimationFrame(() => document.querySelector('#prompt').textContent = ${JSON.stringify(submitted[0])})
+      }</script>`,
   }))
   await page.goto('https://chat.deepseek.com/a/chat/s/source')
   await ask(page)
   await expect(page.locator('.answer')).toHaveText('历史中已有的回答', { timeout: 30_000 })
   expect(submitted).toHaveLength(1)
+  expect(reads).toBe(2)
   await expect.poll(() => context.pages().length).toBe(1)
 })
 

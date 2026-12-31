@@ -12,14 +12,12 @@ export interface PanelState {
   turns: Turn[]
   busy: boolean
   progress?: string
-  inspectable?: boolean
   error?: string
   mode: Mode
 }
 
 interface Actions {
   ask(): void
-  inspect?(): void
   send(text: string): void
   retry(): void
   stop(): void
@@ -82,8 +80,8 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
   error.setAttribute('role', 'alert')
   const retry = button('重新生成', actions.retry, 'retry', 'retry')
   retry.append('重新生成')
-  const inspect = button('查看追问页', () => actions.inspect?.(), undefined, 'retry')
-  history.append(turns, status, inspect, error, retry)
+
+  history.append(turns, status, error, retry)
 
   const confirmation = el('div', 'confirmation', '删除这组追问和回答？')
   confirmation.hidden = true
@@ -211,7 +209,7 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
       mode.textContent = state.mode === 'api' ? 'API' : '网页'
       hint.textContent = state.mode === 'api'
         ? '仅将选区和这组问答发送至配置的 API。'
-        : '本站将在后台新建对话，携带可见上下文，可能留下历史记录。'
+        : '追问自动回填到角标。本站仍会保存会话，侧栏在本机隐藏。'
     }
     if (excerpt.textContent !== state.quote) {
       excerpt.textContent = state.quote
@@ -221,7 +219,7 @@ export function createUI(mount: (host: HTMLElement) => void, actions: Actions) {
     remove.hidden = !hasTurns || state.busy
     history.hidden = !hasTurns && !state.error && !state.busy
     status.hidden = !state.busy
-    inspect.hidden = !state.busy || !state.inspectable
+
     status.textContent = state.progress ?? '正在生成'
     retry.hidden = state.busy || !hasTurns
     error.hidden = !state.error
